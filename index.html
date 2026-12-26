@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ajedrez</title>
+<meta name="claude:search" content="Un juego de ajedrez para el navegador. Se juega contra la máquina o entre dos personas en el mismo dispositivo, tocando una pieza y luego la casilla de destino.">
+<style>
+:root{color-scheme:light;--bg:#eef1ec;--fg:#17241f;--btn:#fff;--line:#b9c4bc;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#121a17;--fg:#e6ede8;--btn:#1f2b26;--line:#3b4b43}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#121a17;--fg:#e6ede8;--btn:#1f2b26;--line:#3b4b43}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:16px}
+h1{font:600 1.8rem Georgia,serif;margin:0 0 4px}
+#estado{min-height:1.4em;margin:0 0 12px}
+#tablero{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;border:12px solid transparent;border-radius:8px;background:linear-gradient(#3b2112,#3b2112) padding-box,repeating-linear-gradient(100deg,#6b3e1f 0 7px,#8a552c 7px 11px,#5a3218 11px 19px) border-box;box-shadow:0 0 0 2px #c9a45c,0 10px 24px #0006;padding:3px}
+#tablero button{position:relative;border:0;padding:0;min-width:0;min-height:0;--veta:repeating-linear-gradient(95deg,transparent 0 6px,#7a4a1c14 6px 8px,transparent 8px 15px);background:var(--veta) #ecd3a4;font-size:min(9.5vw,46px);line-height:1;cursor:pointer;font-family:"Segoe UI Symbol","Noto Sans Symbols2",serif}
+#tablero button.o{background-color:#9a6436}
+#tablero span{display:block;position:relative;z-index:2;pointer-events:none;filter:drop-shadow(0 3px 2px #0007)}
+#tablero button[data-f]::before,#tablero button[data-c]::after{position:absolute;font:600 10px system-ui,sans-serif;color:#2a1608;text-shadow:none}
+#tablero button[data-f]::before{content:attr(data-f);top:2px;left:3px}
+#tablero button[data-c]::after{content:attr(data-c);bottom:1px;right:3px}
+#tablero button.b{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 1px #000}
+#tablero button.n{color:#111}
+#tablero button.ult{box-shadow:inset 0 0 0 40px #e8c54755}
+#tablero button.sel{box-shadow:inset 0 0 0 4px #e0a100}
+#tablero button.pos{background-image:radial-gradient(circle,#0006 17%,transparent 19%),var(--veta)}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+nav button,nav select{font:inherit;color:var(--fg);background:var(--btn);border:1px solid var(--line);border-radius:6px;padding:10px 14px}
+#corte{display:grid;grid-template-columns:26px minmax(0,1fr) 26px;gap:8px 4px}
+#corte .grada{display:flex;justify-content:space-around;align-items:center;font-size:26px;line-height:1.2}
+.arriba,.abajo{grid-column:1/-1}
+.izq,.der{flex-direction:column}
+#tablero button{font-size:min(7.8vw,44px)}
+.fan{animation:mecer 1.6s ease-in-out infinite alternate;filter:drop-shadow(0 2px 1px #0006);font-family:"Segoe UI Symbol","Noto Sans Symbols2",serif}
+.fiesta .fan{animation:saltar .4s ease-in-out 4 alternate}
+@keyframes mecer{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
+@keyframes saltar{to{transform:translateY(-10px) scale(1.25)}}
+#grito{text-align:center;font:italic 600 1.1rem Georgia,serif;min-height:1.5em;margin:4px 0 0}
+@media (prefers-reduced-motion:reduce){.fan,.fiesta .fan{animation:none}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2b1d14">
+</head>
+<body>
+<main>
+<h1>Ajedrez</h1>
+<p id="estado" aria-live="polite"></p>
+<div id="corte"><div class="grada arriba" aria-hidden="true"></div><div class="grada izq" aria-hidden="true"></div><div id="tablero"></div><div class="grada der" aria-hidden="true"></div><div class="grada abajo" aria-hidden="true"></div></div>
+<p id="grito" aria-live="polite"></p>
+<nav>
+<select id="modo" aria-label="Modo de juego"><option value="ia">Contra la máquina</option><option value="dos">Dos jugadores</option></select>
+<button id="musica" aria-pressed="false">Poner música</button>
+<button id="deshacer">Deshacer</button>
+<button id="nueva">Nueva partida</button>
+</nav>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.Chess){$('estado').textContent='No se pudo cargar el juego. Recarga la página.';}
+else{
+const g=new Chess(),F='abcdefgh';
+const P={p:'♟\uFE0E',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
+const V={p:100,n:320,b:330,r:500,q:900,k:0};
+let sel=null,pensando=false,reloj,jugadas=0;
+function deslizar(de,a){
+  const q=s=>$('tablero').querySelector('[data-s="'+s+'"]'),x=q(de),y=q(a),p=y.firstChild;
+  if(!p||!p.animate||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const dx=x.offsetLeft-y.offsetLeft,dy=x.offsetTop-y.offsetTop;
+  p.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:`translate(${dx/2}px,${dy/2}px) scale(1.25)`},{transform:'none'}],{duration:320,easing:'ease-in-out'});
+}
+const ia=()=>$('modo').value==='ia';
+
+document.querySelectorAll('.grada').forEach((g2,i)=>{
+  const n=[7,6,6,7][i];
+  for(let k=0;k<n;k++){
+    const f=document.createElement('span');f.className='fan';
+    f.textContent='♞♝♜♛♚♟\uFE0E'.match(/.\uFE0E?/gu)[(k+i*2)%6];
+    f.style.animationDelay=(-Math.random()*2)+'s';
+    f.style.color=['#c0392b','#2e6fb0','#c98a10','#3f8a4d','#8a4fa8'][(k+i)%5];
+    g2.appendChild(f);
+  }
+});
+let fin;
+function animar(u){
+  const c=$('corte');
+  c.classList.remove('fiesta');void c.offsetWidth;c.classList.add('fiesta');
+  $('grito').textContent=g.in_checkmate()?'¡Viva el vencedor!':g.in_check()?'¡Jaque al rey!':u.captured?'¡Ooooh! ¡Pieza capturada!':['¡Bravo!','¡Bien jugado!','¡Adelante!','¡Huzzah!'][Math.floor(Math.random()*4)];
+  clearTimeout(fin);fin=setTimeout(()=>c.classList.remove('fiesta'),1700);
+}
+let audio,bucle,paso=0,cuando=0;
+const mel=[62,0,65,67,0,69,71,69,67,69,0,65,67,0,64,65,64,60,62,0,0,69,0,72,74,0,72,71,69,67,69,0,65,67,65,64,62,0,61,62,0,0];
+function nota(m,t,d,v,tipo){
+  const o=audio.createOscillator(),a=audio.createGain();
+  o.type=tipo;o.frequency.value=440*2**((m-69)/12);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(v,t+.02);a.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.connect(a).connect(audio.destination);o.start(t);o.stop(t+d);
+}
+function sonar(){
+  while(cuando<audio.currentTime+.6){
+    const i=paso%mel.length;
+    if(mel[i])nota(mel[i],cuando,.5,.12,'triangle');
+    if(i%6===0){nota(50,cuando,1.5,.04,'sawtooth');nota(57,cuando,1.5,.025,'sawtooth');}
+    if(i%3===0)nota(38,cuando,.18,.15,'sine');
+    paso++;cuando+=.22;
+  }
+}
+$('musica').onclick=()=>{
+  const b=$('musica');
+  if(bucle){clearInterval(bucle);bucle=null;audio.suspend();}
+  else{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();cuando=audio.currentTime+.05;sonar();bucle=setInterval(sonar,200);}
+  b.textContent=bucle?'Quitar música':'Poner música';b.setAttribute('aria-pressed',!!bucle);
+};
+function pintar(){
+  const t=$('tablero');t.innerHTML='';
+  const h=g.history({verbose:true}),u=h[h.length-1];
+  const dest=sel?g.moves({square:sel,verbose:true}).map(m=>m.to):[];
+  for(let r=8;r>0;r--)for(let c=0;c<8;c++){
+    const s=F[c]+r,p=g.get(s),b=document.createElement('button');
+    if((r+c)%2)b.classList.add('o');
+    b.dataset.s=s;
+    if(c===0)b.dataset.f=r;
+    if(r===1)b.dataset.c=F[c];
+    if(p){const f=document.createElement('span');f.textContent=P[p.type];b.appendChild(f);b.classList.add(p.color==='w'?'b':'n');}
+    if(u&&(u.from===s||u.to===s))b.classList.add('ult');
+    if(sel===s)b.classList.add('sel');
+    if(dest.includes(s))b.classList.add('pos');
+    b.setAttribute('aria-label',s+(p?' '+{p:'peón',n:'caballo',b:'alfil',r:'torre',q:'dama',k:'rey'}[p.type]+(p.color==='w'?' blanco':' negro'):''));
+    b.onclick=()=>tocar(s);
+    t.appendChild(b);
+  }
+  if(u&&h.length>jugadas){
+    deslizar(u.from,u.to);
+    animar(u);
+    const n=u.to[1];
+    if(u.flags.includes('k'))deslizar('h'+n,'f'+n);
+    if(u.flags.includes('q'))deslizar('a'+n,'d'+n);
+  }
+  jugadas=h.length;
+  const q=g.turn()==='w'?'blancas':'negras';
+  $('estado').textContent=g.in_checkmate()?'Jaque mate. Ganan las '+(q==='blancas'?'negras':'blancas')+'.'
+    :g.in_draw()||g.in_stalemate()||g.in_threefold_repetition()?'Tablas.'
+    :pensando?'La máquina está pensando…'
+    :'Juegan las '+q+(g.in_check()?'. ¡Jaque!':'.');
+}
+
+function tocar(s){
+  if(pensando||g.game_over())return;
+  if(sel&&g.move({from:sel,to:s,promotion:'q'})){
+    sel=null;
+    if(ia()&&!g.game_over())turnoIA();else pintar();
+    return;
+  }
+  const p=g.get(s);
+  sel=p&&p.color===g.turn()?s:null;
+  pintar();
+}
+
+function valor(){
+  let t=0;
+  g.board().forEach((f,r)=>f.forEach((p,c)=>{
+    if(!p)return;
+    const centro=p.type==='k'?0:14-2*(Math.abs(3.5-r)+Math.abs(3.5-c));
+    const avance=p.type==='p'?(p.color==='w'?6-r:r-1)*5:0;
+    t+=(p.color==='w'?1:-1)*(V[p.type]+centro*2+avance);
+  }));
+  return t;
+}
+function buscar(d,a,b){
+  if(g.in_checkmate())return -100000-d;
+  if(g.in_stalemate()||g.insufficient_material())return 0;
+  if(d===0)return valor()*(g.turn()==='w'?1:-1);
+  for(const m of g.moves()){
+    g.move(m);const v=-buscar(d-1,-b,-a);g.undo();
+    if(v>=b)return b;
+    if(v>a)a=v;
+  }
+  return a;
+}
+function turnoIA(){
+  pensando=true;pintar();
+  reloj=setTimeout(()=>{
+    let mejor,max=-Infinity;
+    for(const m of g.moves().sort(()=>Math.random()-.5)){
+      g.move(m);const v=-buscar(2,-Infinity,-max);g.undo();
+      if(v>max){max=v;mejor=m;}
+    }
+    g.move(mejor);pensando=false;pintar();
+  },450);
+}
+function parar(){clearTimeout(reloj);pensando=false;sel=null;}
+$('nueva').onclick=()=>{parar();$('grito').textContent='';g.reset();pintar();};
+$('deshacer').onclick=()=>{parar();g.undo();if(ia()&&g.turn()==='b')g.undo();pintar();};
+$('modo').onchange=()=>{parar();if(ia()&&g.turn()==='b'&&!g.game_over())turnoIA();else pintar();};
+pintar();
+}
+</script>
+<style>
+#corte{grid-template-columns:34px minmax(0,1fr) 34px;gap:6px 2px;margin-top:44px}
+#tablero{transform:perspective(900px) rotateX(24deg);transform-style:preserve-3d;box-shadow:0 0 0 2px #c9a45c,0 9px 0 2px #3b2112,0 22px 26px #0008;margin:8px 0 14px}
+#tablero button{transform-style:preserve-3d}
+#tablero span{transform-style:preserve-3d;filter:none;width:100%;height:100%}
+#tablero svg{position:absolute;left:0;bottom:12%;width:100%;height:140%;transform-origin:50% 100%;transform:rotateX(-32deg);filter:drop-shadow(3px 3px 2px #0008)}
+#corte .grada{gap:0;padding:2px 2px 0;border-radius:6px;background:repeating-linear-gradient(#a8703f 0 4px,#6b3e1f 4px 9px,#452611 9px 34px);box-shadow:0 6px 0 #2c180a,0 9px 10px #0006}
+#corte .arriba,#corte .abajo{display:grid;grid-template-columns:repeat(7,1fr);justify-items:center;align-items:end}
+#corte .arriba{border-top:7px solid #9e2b25}
+#corte .fan{width:28px;height:36px;position:relative}
+#corte .arriba .fan:nth-child(even),#corte .abajo .fan:nth-child(even){margin-bottom:12px}
+.fan svg{width:100%;height:100%}
+.globo{position:fixed;z-index:20;max-width:170px;padding:6px 10px;border-radius:12px;background:#fffdf4;color:#24170c;font:600 13px/1.3 Georgia,serif;box-shadow:0 3px 10px #0007;pointer-events:none}
+#grito{display:none}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="gb"><stop offset="0" stop-color="#8d744a"/><stop offset=".3" stop-color="#fffaf0"/><stop offset=".55" stop-color="#e6d3a8"/><stop offset="1" stop-color="#6e5631"/></linearGradient>
+<linearGradient id="gn"><stop offset="0" stop-color="#0b0705"/><stop offset=".3" stop-color="#8b7466"/><stop offset=".5" stop-color="#33231b"/><stop offset="1" stop-color="#050302"/></linearGradient>
+</defs></svg>
+<script>
+(()=>{
+const base='<ellipse cx="20" cy="50" rx="15" ry="5"/><ellipse cx="20" cy="46" rx="12" ry="4"/>';
+const F={'♟':'<path d="M12 46Q18 34 16 25H24Q22 34 28 46Z"/><ellipse cx="20" cy="25" rx="9" ry="3"/><circle cx="20" cy="17" r="8"/>',
+'♜':'<path d="M11 46L13 22H27L29 46Z"/><path d="M9 24V10h5v4h4v-4h4v4h4v-4h5v14Z"/>',
+'♞':'<path d="M11 46Q10 34 20 26L9 29Q5 25 10 20L18 11L19 4L24 10Q34 18 31 32L29 46Z"/><circle cx="20" cy="16" r="1.5" fill="#c9a45c"/>',
+'♝':'<path d="M12 46Q19 35 16 29H24Q21 35 28 46Z"/><ellipse cx="20" cy="20" rx="9" ry="11"/><circle cx="20" cy="7" r="3"/><path d="M20 14l5 8" stroke="#c9a45c" stroke-width="2"/>',
+'♛':'<path d="M11 46Q19 32 14 22L9 9L16 16L20 6L24 16L31 9L26 22Q21 32 29 46Z"/><circle cx="20" cy="5" r="3"/>',
+'♚':'<path d="M11 46Q19 34 15 25L11 15Q20 10 29 15L25 25Q21 34 29 46Z"/><path d="M18 1h4v4h4v4h-4v4h-4V9h-4V5h4Z"/>'};
+const dib=(t,fill,extra='')=>'<svg viewBox="0 0 40 56" fill="'+fill+'">'+base+F[t]+extra+'</svg>';
+const tab=document.getElementById('tablero');
+const vestir=()=>tab.querySelectorAll('button>span').forEach(s=>{const t=s.textContent[0];if(F[t])s.innerHTML=dib(t,s.parentNode.classList.contains('b')?'url(#gb)':'url(#gn)');});
+new MutationObserver(vestir).observe(tab,{childList:true});vestir();
+
+const ojos='<g fill="#fff"><circle cx="16" cy="28" r="3.5"/><circle cx="24" cy="28" r="3.5"/></g><g fill="#000"><circle cx="16" cy="29" r="1.7"/><circle cx="24" cy="29" r="1.7"/></g><path d="M16 35q4 4 8 0" fill="none" stroke="#fff" stroke-width="1.5"/>';
+const col=['#b23a2e','#2e6fb0','#c98a10','#3f8a4d','#8a4fa8'],tipos=Object.keys(F);
+document.querySelectorAll('.grada').forEach((g,i)=>g.querySelectorAll('.fan').forEach((f,k)=>f.innerHTML=dib(tipos[(k+i*2)%6],col[(k+i)%5],ojos)));
+
+const charlas={
+idle:[['¿Apostamos un saco de trigo?','¡Hecho! Voy con las blancas.'],['Ese rey se ve nervioso.','Tú también lo estarías.'],['Yo habría movido el caballo.','Tú siempre mueves el caballo.'],['¿Quién trajo el hidromiel?','El alfil. Ya se lo bebió.'],['Desde aquí no veo nada.','¡Siéntate, torre!']],
+come:[['¡Ha caído un valiente!','Que canten los juglares por él.'],['¡Qué estocada!','Eso dolió hasta aquí.']],
+jaque:[['¡Jaque al rey!','¡Proteged a Su Majestad!']],
+mate:[['¡Jaque mate!','¡Viva el vencedor!']],
+jugada:[['¡Buena jugada!','Digna de un gran estratega.'],['Mmm, arriesgado.','La fortuna ama a los osados.'],['¡Adelante!','¡Por la corona!']]};
+let relojes=[];
+function globo(f,texto){
+  const d=document.createElement('div');d.className='globo';d.textContent=texto;document.body.appendChild(d);
+  const r=f.getBoundingClientRect();
+  d.style.left=Math.max(6,Math.min(innerWidth-d.offsetWidth-6,r.left+r.width/2-d.offsetWidth/2))+'px';
+  d.style.top=Math.max(6,r.top-d.offsetHeight-4)+'px';
+  relojes.push(setTimeout(()=>d.remove(),2300));
+}
+function charla(tipo){
+  relojes.forEach(clearTimeout);relojes=[];document.querySelectorAll('.globo').forEach(e=>e.remove());
+  const l=charlas[tipo],par=l[Math.floor(Math.random()*l.length)],a=document.querySelectorAll('.arriba .fan'),b=document.querySelectorAll('.abajo .fan'),n=Math.floor(Math.random()*7);
+  globo(a[n],par[0]);relojes.push(setTimeout(()=>globo(b[6-n],par[1]),1100));
+}
+const grito=document.getElementById('grito');
+new MutationObserver(()=>{const t=grito.textContent;if(t)charla(/vencedor/.test(t)?'mate':/Jaque/.test(t)?'jaque':/captur/.test(t)?'come':'jugada');}).observe(grito,{childList:true});
+setInterval(()=>{if(!document.hidden&&!document.querySelector('.globo'))charla('idle');},7000);
+addEventListener('scroll',()=>document.querySelectorAll('.globo').forEach(e=>e.remove()));
+
+let ac,sal,bucle,paso=0,cuando=0;
+const cuerdas={},hz=m=>440*2**((m-69)/12);
+const mel=[62,0,65,67,0,69,71,69,67,69,0,65,67,0,64,65,64,60,62,0,0,69,0,72,74,0,72,71,69,67,69,0,65,67,65,64,62,0,61,62,0,0];
+function preparar(){
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  sal=ac.createGain();sal.connect(ac.destination);
+  const rev=ac.createConvolver(),n=ac.sampleRate*2,ir=ac.createBuffer(2,n,ac.sampleRate),mez=ac.createGain();
+  for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3;}
+  rev.buffer=ir;mez.gain.value=.25;sal.connect(rev);rev.connect(mez).connect(ac.destination);
+}
+function laud(m,t,v){
+  if(!cuerdas[m]){
+    const sr=ac.sampleRate,n=Math.floor(sr*1.6),buf=ac.createBuffer(1,n,sr),d=buf.getChannelData(0),p=Math.round(sr/hz(m));
+    for(let i=0;i<p;i++)d[i]=Math.random()-.5+(i?(d[i-1])*.4:0);
+    for(let i=p;i<n;i++)d[i]=.498*(d[i-p]+d[i-p+1]);
+    cuerdas[m]=buf;
+  }
+  const s=ac.createBufferSource(),a=ac.createGain();s.buffer=cuerdas[m];a.gain.value=v;s.connect(a).connect(sal);s.start(t);
+}
+function soplo(m,t,dur,v,tipo,corte){
+  const o=ac.createOscillator(),vib=ac.createOscillator(),vg=ac.createGain(),f=ac.createBiquadFilter(),a=ac.createGain();
+  o.type=tipo;o.frequency.value=hz(m);vib.frequency.value=5;vg.gain.value=hz(m)*.006;vib.connect(vg).connect(o.frequency);
+  f.frequency.value=corte;a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(v,t+.12);a.gain.linearRampToValueAtTime(0,t+dur);
+  o.connect(f).connect(a).connect(sal);o.start(t);vib.start(t);o.stop(t+dur);vib.stop(t+dur);
+}
+function sonar(){
+  while(cuando<ac.currentTime+.6){
+    const i=paso%mel.length,flauta=Math.floor(paso/mel.length)%2;
+    if(mel[i]){laud(mel[i],cuando,.45);if(flauta)soplo(mel[i]+12,cuando,.55,.05,'triangle',2500);}
+    if(i%6===0){soplo(50,cuando,1.8,.035,'sawtooth',600);soplo(57,cuando,1.8,.025,'sawtooth',700);}
+    if(i%3===0)laud(i%6?45:38,cuando,.5);
+    paso++;cuando+=.25;
+  }
+}
+const boton=document.getElementById('musica');
+boton.onclick=()=>{
+  if(bucle){clearInterval(bucle);bucle=null;ac.suspend();}
+  else{if(!ac)preparar();ac.resume();cuando=ac.currentTime+.05;sonar();bucle=setInterval(sonar,200);}
+  boton.textContent=bucle?'Quitar música':'Poner música';boton.setAttribute('aria-pressed',!!bucle);
+};
+})();
+</script>
+<style>
+body{--fg:#f3e7d3;--btn:#2b1d14;--line:#8a6a3c;color:var(--fg);min-height:100vh;background:radial-gradient(ellipse at 50% 30%,#ffb25a33,transparent 55%,#000c),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80'%3E%3Cfilter id='f'%3E%3CfeTurbulence baseFrequency='.08' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='120' height='80' fill='%23574e45'/%3E%3Crect width='120' height='80' filter='url(%23f)'/%3E%3Cpath d='M0 1H120M0 40H120M30 0V40M90 40V80' stroke='%23241e19' stroke-width='3'/%3E%3C/svg%3E")}
+#tablero button{--veta:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.015 .25' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .08 0 0 0 0 0 1.2 0 0 0 -.4'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23w)'/%3E%3C/svg%3E");box-shadow:inset 0 0 6px #0004}
+.fan{filter:drop-shadow(0 4px 3px #000a)}
+</style>
+<script>
+(()=>{
+const NS='http://www.w3.org/2000/svg',defs=document.querySelector('defs');
+['#b23a2e','#2e6fb0','#c98a10','#3f8a4d','#8a4fa8'].forEach((c,i)=>{
+  const g=document.createElementNS(NS,'linearGradient');g.id='r'+i;
+  g.innerHTML='<stop offset="0" stop-color="#140a06"/><stop offset=".35" stop-color="'+c+'"/><stop offset="1" stop-color="#140a06"/>';
+  defs.appendChild(g);
+  document.querySelectorAll('.fan svg[fill="'+c+'"]').forEach(s=>s.setAttribute('fill','url(#r'+i+')'));
+});
+const voz=window.speechSynthesis;
+if(!voz)return;
+let activas=false;
+const b=document.createElement('button');
+b.textContent='Activar voces';
+document.querySelector('nav').appendChild(b);
+function decir(t,tono){
+  const u=new SpeechSynthesisUtterance(t),v=voz.getVoices().find(v=>v.lang.startsWith('es'));
+  if(v)u.voice=v;
+  u.lang=v?v.lang:'es-ES';u.pitch=tono;u.rate=1.05;
+  voz.speak(u);
+}
+b.onclick=()=>{
+  activas=!activas;voz.cancel();
+  b.textContent=activas?'Silenciar voces':'Activar voces';
+  if(activas)decir('¡Que comience la partida!',.7);
+};
+new MutationObserver(cambios=>cambios.forEach(c=>c.addedNodes.forEach(n=>{
+  if(!activas||n.className!=='globo')return;
+  setTimeout(()=>{
+    const arriba=parseFloat(n.style.top)<document.getElementById('tablero').getBoundingClientRect().top;
+    if(arriba)voz.cancel();
+    decir(n.textContent,arriba?.6:1.5);
+  });
+}))).observe(document.body,{childList:true});
+})();
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
